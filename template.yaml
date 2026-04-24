@@ -1,0 +1,109 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  python-thumbnail
+
+  Sample SAM Template for python-thumbnail
+
+# More info about Globals: https://github.com/awslabs/serverless-application-model/blob/master/docs/globals.rst
+Globals:
+  Function:
+    Timeout: 60
+    CodeUri: handler/
+    Runtime: python3.12
+    MemorySize: 128
+    Environment:
+      Variables:
+        THUMBNAIL_SIZE: 128
+        REGION_NAME: "us-east-2"
+        DYNAMODB_TABLE: !Ref ImagesDynamoDBTable
+    Architectures:
+      - x86_64
+
+Resources:
+  CreateThumbnail:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: app.s3_thumbnail_generator
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ImagesDynamoDBTable
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - "s3:*"
+              Resource: "*"
+      Events:
+        CreateThumbnailEvent:
+          Type: S3
+          Properties:
+            Bucket: !Ref SrcBucket
+            Events: s3:ObjectCreated:*
+
+  SrcBucket:
+    Type: AWS::S3::Bucket
+
+  ImagesDynamoDBTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      AttributeDefinitions:
+        - AttributeName: ImageId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ImageId
+          KeyType: HASH
+      ProvisionedThroughput:
+        ReadCapacityUnits: 5
+        WriteCapacityUnits: 5
+      TableName: "ThumbnailImages"
+  
+  ListThumbnails:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: app.s3_get_thumbnail_urls
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ImagesDynamoDBTable
+      Events:
+        ListThumbnailsEvent:
+          Type: Api
+          Properties:
+            Path: /images
+            Method: GET
+  
+  GetThumbnailItem:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: app.s3_get_thumbnail_item
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ImagesDynamoDBTable
+      Events:
+        GetThumbnailItemEvent:
+          Type: Api
+          Properties:
+            Path: /images/{image_id}
+            Method: GET
+  
+  DeleteThumbnail:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: app.s3_delete_thumbnail
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ImagesDynamoDBTable
+      Events:
+        DeleteThumbnailEvent:
+          Type: Api
+          Properties:
+            Path: /images/{image_id}
+            Method: DELETE
+
+# Outputs:
+  # ThumbnailAPI:
+  #   Description: "API Gateway endpoint URL for Prod stage for Thumbnail function"
+  #   Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod/images/"
+  # CreateThumbnailFunction:
+  #   Description: "Thumbnail Lambda Function ARN"
+  #   Value: !GetAtt CreateThumbnail.Arn
